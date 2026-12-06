@@ -6,6 +6,7 @@ Stremio addon for your own Telegram channel.
 - Files are streamed straight from Telegram (MTProto) with HTTP Range support,
   so big movies and seeking both work.
 """
+import asyncio
 import hmac
 import os
 import re
@@ -105,6 +106,27 @@ async def on_channel_post(_, msg):
 
 
 # ---------------------------------------------------------------- web app
+async def auto_sync():
+    """Re-index the whole channel. Free hosts wipe the DB on restart, so this
+    runs on every startup. Stops after 3 batches of 200 ids with no messages."""
+    first, empty_batches, count = 1, 0, 0
+    try:
+        while empty_batches < 3:
+            ids = list(range(first, first + 200))
+            msgs = await tg.get_messages(CHANNEL_ID, ids)
+            found = False
+            for m in msgs:
+                if m and not m.empty:
+                    found = True
+                    if index_message(m):
+                        count += 1
+            empty_batches = 0 if found else empty_batches + 1
+            first += 200
+    except Exception as e:
+        print(f"Auto sync failed: {e}")
+    print(f"Auto sync done: {count} movies indexed")
+
+
 @asynccontextmanager
 async def lifespan(_):
     await tg.start()
@@ -114,7 +136,9 @@ async def lifespan(_):
     except Exception as e:
         print(f"WARNING: cannot access channel {CHANNEL_ID}: {e}")
         print("Make sure the bot is an admin of the channel and CHANNEL_ID is correct.")
+    sync_task = asyncio.create_task(auto_sync())
     yield
+    sync_task.cancel()
     await tg.stop()
 
 
