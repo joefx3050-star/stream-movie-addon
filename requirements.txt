@@ -1,0 +1,5 @@
+kurigram
+tgcrypto
+fastapi
+uvicorn
+python-dotenv
